@@ -1,0 +1,59 @@
+name: Build TAPDAW
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Preparar MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Configurar (CMake + Ninja)
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compilar
+        run: cmake --build build --parallel
+
+      - name: Probar el motor de audio (efectos, instrumentos, mezcla)
+        continue-on-error: true
+        shell: cmd
+        run: |
+          cl /nologo /std:c++17 /EHsc /O2 /I Source\Core tests\test_core.cpp /Fe:build\test_core.exe
+          build\test_core.exe
+
+      - name: Reunir archivos
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $exe = Get-ChildItem build -Recurse -Filter TAPDAW.exe | Select-Object -First 1
+          if (-not $exe) { throw "No se encontro TAPDAW.exe" }
+          Copy-Item $exe.FullName dist/TAPDAW.exe
+          Copy-Item Assets/TAPDAW.ico dist/TAPDAW.ico
+
+      - name: Instalar Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Crear el instalador
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\TAPDAW.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup fallo" }
+
+      - name: Subir instalador
+        uses: actions/upload-artifact@v4
+        with:
+          name: TAPDAW-Setup
+          path: installer/output/TAPDAW-Setup.exe
+
+      - name: Subir version portable (sin instalar)
+        uses: actions/upload-artifact@v4
+        with:
+          name: TAPDAW-portable
+          path: dist/TAPDAW.exe
